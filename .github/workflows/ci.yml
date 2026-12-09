@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Emacs ${{ matrix.emacs_version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs_version: ['28.2', '29.4', '30.1']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Emacs
+        uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs_version }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Spago
+        run: npm install -g spago
+
+      - name: Install Iris
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/purefunctor/purescript-iris/releases/latest/download/iris-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" iris-x86_64-unknown-linux-gnu/iris
+          chmod +x "$HOME/.local/bin/iris"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Cache PureScript & Spago artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ob-purescript
+            ~/.cache/spago
+          key: ${{ runner.os }}-purescript-${{ hashFiles('README.org', 'ob-purescript.el') }}
+          restore-keys: |
+            ${{ runner.os }}-purescript-
+
+      - name: Run CI validation
+        run: ./scripts/ci.sh
