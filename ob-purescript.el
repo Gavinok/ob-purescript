@@ -78,12 +78,11 @@
   :group 'ob-purescript)
 
 (defcustom ob-purescript-package-set nil
-  "Package set for generated workspaces: a registry version or a URL.
-Examples: \"85.6.0\" (emits `packageSet.registry') or an `https://...'
-packages.json URL (emits `packageSet.url').  When nil, the latest
-version supported by `iris new' is detected once and cached."
+  "Registry package set version (e.g. \"85.6.0\") for generated workspaces.
+When nil, the latest version supported by `iris new' is detected once
+and cached."
   :type '(choice (const :tag "Auto-detect" nil)
-                 (string :tag "Registry version or packages.json URL"))
+                 (string :tag "Registry version"))
   :group 'ob-purescript)
 
 (defcustom ob-purescript-auto-wrap-main t
@@ -111,7 +110,6 @@ version supported by `iris new' is detected once and cached."
 
 (defvar org-babel-header-args:purescript
   '((deps . :any)
-    (executable . :any)
     (imports . :any)
     (main . ((yes no)))
     (module . :any)
@@ -148,7 +146,6 @@ version supported by `iris new' is detected once and cached."
 (cl-defstruct (ob-purescript-spec (:constructor ob-purescript-spec-create))
   "Parsed PureScript Babel execution specification."
   runner-choice
-  executable
   workspace
   module-name
   wrap-mode
@@ -158,26 +155,13 @@ version supported by `iris new' is detected once and cached."
   cmdline
   result-params)
 
-(defun ob-purescript--normalize-executable (exe)
-  "Normalize executable EXE, expanding `~' and relative paths with slashes.
-Bare command names are returned unchanged so `PATH' lookup still applies."
-  (when (and exe (not (string-empty-p (string-trim (format "%s" exe)))))
-    (let ((s (string-trim (format "%s" exe))))
-      (if (or (string-prefix-p "~" s)
-              (string-match-p "/" s))
-          (expand-file-name s)
-        s))))
-
 (defun ob-purescript--current-config ()
   "Capture current `defcustom' values into an `ob-purescript-config'."
   (ob-purescript-config-create
    :runner ob-purescript-runner
-   :iris-exe (or (ob-purescript--normalize-executable ob-purescript-iris-executable)
-                 "iris")
-   :spago-exe (or (ob-purescript--normalize-executable ob-purescript-spago-executable)
-                  "spago")
-   :node-exe (or (ob-purescript--normalize-executable ob-purescript-node-executable)
-                 "node")
+   :iris-exe ob-purescript-iris-executable
+   :spago-exe ob-purescript-spago-executable
+   :node-exe ob-purescript-node-executable
    :cache-dir ob-purescript-cache-dir
    :default-deps ob-purescript-default-deps
    :package-set ob-purescript-package-set
@@ -196,24 +180,15 @@ Returns one of `auto', `iris', or `spago'."
         sym
       'auto)))
 
-(defun ob-purescript--resolve-runner (choice config &optional spec-executable)
+(defun ob-purescript--resolve-runner (choice config)
   "Resolve runner CHOICE (`auto', `iris', `spago') using CONFIG.
-When SPEC-EXECUTABLE is provided, prefer it for `auto' detection.
 Returns `iris' or `spago'."
   (pcase-exhaustive choice
     ('iris 'iris)
     ('spago 'spago)
-    ('auto (if (executable-find
-                (or spec-executable (ob-purescript-config-iris-exe config)))
+    ('auto (if (executable-find (ob-purescript-config-iris-exe config))
                'iris
              'spago))))
-
-(defun ob-purescript--resolve-executable (runner spec-executable config)
-  "Return the executable path for RUNNER, preferring SPEC-EXECUTABLE over CONFIG."
-  (or spec-executable
-      (pcase-exhaustive runner
-        ('iris (ob-purescript-config-iris-exe config))
-        ('spago (ob-purescript-config-spago-exe config)))))
 
 (defun ob-purescript--parse-list-arg (arg)
   "Normalize header argument ARG into a list of strings.
@@ -311,55 +286,35 @@ Returns `(ok . VERSION)' or `(err . MESSAGE)'."
         (setq ob-purescript--detected-package-set (cdr detected)))
       detected))))
 
-(defun ob-purescript--parse-package-set (value)
-  "Classify package-set VALUE as `(url . URL)' or `(registry . VERSION)'."
-  (let ((trimmed (string-trim (format "%s" value))))
-    (if (string-match-p "\\`https?://" trimmed)
-        (cons 'url trimmed)
-      (cons 'registry trimmed))))
-
 (defun ob-purescript--generate-spago-yaml (pkg-name deps package-set)
   "Generate `spago.yaml' contents for PKG-NAME, DEPS, and PACKAGE-SET."
-  (let ((pkg-set-line
-         (pcase-exhaustive (ob-purescript--parse-package-set package-set)
-           (`(url . ,url) (format "    url: %s\n" url))
-           (`(registry . ,ver) (format "    registry: %s\n" ver)))))
-    (concat
-     "package:\n"
-     (format "  name: %s\n" pkg-name)
-     "  dependencies:\n"
-     (mapconcat (lambda (d) (format "    - %s" d)) deps "\n")
-     "\n"
-     "workspace:\n"
-     "  packageSet:\n"
-     pkg-set-line)))
+  (concat
+   "package:\n"
+   (format "  name: %s\n" pkg-name)
+   "  dependencies:\n"
+   (mapconcat (lambda (d) (format "    - %s" d)) deps "\n")
+   "\n"
+   "workspace:\n"
+   "  packageSet:\n"
+   (format "    registry: %s\n" package-set)))
 
-(defun ob-purescript--workspace-key (deps package-set &optional executable)
-  "Compute a Spago package / cache directory name for DEPS and PACKAGE-SET.
-When EXECUTABLE is non-nil, include it in the hash to isolate backend outputs."
-  (let* ((payload (if executable
-                      (format "%s:%s:%s" package-set (string-join deps ",") executable)
-                    (format "%s:%s" package-set (string-join deps ","))))
+(defun ob-purescript--workspace-key (deps package-set)
+  "Compute a Spago package / cache directory name for DEPS and PACKAGE-SET."
+  (let* ((payload (format "%s:%s" package-set (string-join deps ",")))
          (hash (substring (secure-hash 'sha256 payload) 0 12)))
     (format "ob-ps-%s" hash)))
 
-(defun ob-purescript--ensure-workspace (deps package-set cache-dir &optional executable)
+(defun ob-purescript--ensure-workspace (deps package-set cache-dir)
   "Ensure a cached Spago workspace exists in CACHE-DIR for DEPS and PACKAGE-SET.
-Optional EXECUTABLE isolates workspaces for custom backend executables.
 Returns the workspace directory path."
-  (let* ((pkg-name (ob-purescript--workspace-key deps package-set executable))
+  (let* ((pkg-name (ob-purescript--workspace-key deps package-set))
          (dir (expand-file-name pkg-name cache-dir))
          (yaml-file (expand-file-name "spago.yaml" dir))
-         (src-dir (expand-file-name "src" dir))
-         (expected (ob-purescript--generate-spago-yaml pkg-name deps package-set))
-         (current (when (file-exists-p yaml-file)
-                    (with-temp-buffer
-                      (insert-file-contents yaml-file)
-                      (buffer-string)))))
+         (src-dir (expand-file-name "src" dir)))
     (make-directory src-dir t)
-    (unless (equal current expected)
+    (unless (file-exists-p yaml-file)
       (with-temp-file yaml-file
-        (insert expected)))
+        (insert (ob-purescript--generate-spago-yaml pkg-name deps package-set))))
     dir))
 
 (defun ob-purescript--clean-src-dir (dir)
@@ -510,8 +465,6 @@ Returns one of `raw', `module-only', `main-output', or `main-value'."
 (defun ob-purescript--parse-spec (body params config existing-dir)
   "Parse BODY, Org Babel PARAMS, CONFIG, and EXISTING-DIR into a spec struct."
   (let* ((result-params (cdr (assq :result-params params)))
-         (executable (ob-purescript--normalize-executable
-                      (cdr (assq :executable params))))
          (module-name (or (cdr (assq :module params))
                           (ob-purescript--extract-module-name body)
                           (if existing-dir "OrgBabelMain" "Main")))
@@ -521,13 +474,11 @@ Returns one of `raw', `module-only', `main-output', or `main-value'."
                             (list :deps (ob-purescript--normalize-deps
                                          (cdr (assq :deps params))
                                          (ob-purescript-config-default-deps config))
-                                  :package-set (cdr (assq :package-set params))
-                                  :executable executable)))))
+                                  :package-set (cdr (assq :package-set params)))))))
     (ob-purescript-spec-create
      :runner-choice (ob-purescript--parse-runner-choice
                      (cdr (assq :runner params))
                      (ob-purescript-config-runner config))
-     :executable executable
      :workspace workspace
      :module-name module-name
      :wrap-mode (ob-purescript--parse-wrap-mode
@@ -691,27 +642,26 @@ Returns a plist (:exit INT :stdout STRING :stderr STRING)."
   (let ((entry (format "./output/%s/index.js" module-name)))
     (format "import { main } from %s; main();" (json-encode-string entry))))
 
-(defun ob-purescript--execute-in-dir (dir module-name runner cmdline config
-                                          &optional spec-executable)
+(defun ob-purescript--execute-in-dir (dir module-name runner cmdline config)
   "Build and run MODULE-NAME in DIR using RUNNER, CMDLINE, and CONFIG.
-Optional SPEC-EXECUTABLE overrides the runner executable from CONFIG.
 Returns `(ok . STDOUT)' or `(err . (:exit INT :output STRING))'."
   (let ((default-directory dir)
-        (exe (ob-purescript--resolve-executable runner spec-executable config))
         (extra-args (when cmdline (split-string-and-unquote cmdline))))
     (pcase-exhaustive runner
       ('iris
        (let* ((args (append (list "run" "--quiet" "--color" "never"
                                   "--main" module-name)
                             (when extra-args (cons "--" extra-args))))
-              (res (ob-purescript--run-process exe args)))
+              (res (ob-purescript--run-process
+                    (ob-purescript-config-iris-exe config) args)))
          (if (zerop (plist-get res :exit))
              (cons 'ok (plist-get res :stdout))
            (cons 'err (list :exit (plist-get res :exit)
                             :output (concat (plist-get res :stdout)
                                             (plist-get res :stderr)))))))
       ('spago
-       (let ((build-res (ob-purescript--run-process exe '("build"))))
+       (let ((build-res (ob-purescript--run-process
+                         (ob-purescript-config-spago-exe config) '("build"))))
          (if (not (zerop (plist-get build-res :exit)))
              (cons 'err (list :exit (plist-get build-res :exit)
                               :output (concat (plist-get build-res :stdout)
@@ -741,7 +691,6 @@ When ENSURE-P is non-nil, create cached workspace directory and `spago.yaml'."
     (`(existing . ,dir) (cons 'ok dir))
     (`(cached . ,plist)
      (let* ((deps (plist-get plist :deps))
-            (executable (plist-get plist :executable))
             (pkg-res (ob-purescript--resolve-package-set
                       (plist-get plist :package-set) runner config)))
        (if (eq (car pkg-res) 'err)
@@ -750,10 +699,9 @@ When ENSURE-P is non-nil, create cached workspace directory and `spago.yaml'."
                (cache-dir (ob-purescript-config-cache-dir config)))
            (cons 'ok
                  (if ensure-p
-                     (ob-purescript--ensure-workspace
-                      deps pkg-set cache-dir executable)
+                     (ob-purescript--ensure-workspace deps pkg-set cache-dir)
                    (expand-file-name
-                    (ob-purescript--workspace-key deps pkg-set executable)
+                    (ob-purescript--workspace-key deps pkg-set)
                     cache-dir)))))))))
 
 ;;;###autoload
@@ -783,9 +731,7 @@ When ENSURE-P is non-nil, create cached workspace directory and `spago.yaml'."
          (existing-dir (ob-purescript--existing-project-dir params))
          (spec (ob-purescript--parse-spec body params cfg existing-dir))
          (runner (ob-purescript--resolve-runner
-                  (ob-purescript-spec-runner-choice spec)
-                  cfg
-                  (ob-purescript-spec-executable spec)))
+                  (ob-purescript-spec-runner-choice spec) cfg))
          (dir-res (ob-purescript--resolve-workspace-dir
                    (ob-purescript-spec-workspace spec) runner cfg t)))
     (when (eq (car dir-res) 'err)
@@ -811,9 +757,7 @@ When ENSURE-P is non-nil, create cached workspace directory and `spago.yaml'."
                 (pcase-exhaustive
                     (ob-purescript--execute-in-dir
                      dir module-name runner
-                     (ob-purescript-spec-cmdline spec)
-                     cfg
-                     (ob-purescript-spec-executable spec))
+                     (ob-purescript-spec-cmdline spec) cfg)
                   (`(ok . ,output)
                    (org-babel-result-cond (ob-purescript-spec-result-params spec)
                      output
@@ -850,9 +794,7 @@ When ENSURE-P is non-nil, create cached workspace directory and `spago.yaml'."
            (existing-dir (ob-purescript--existing-project-dir params))
            (spec (ob-purescript--parse-spec body params cfg existing-dir))
            (runner (ob-purescript--resolve-runner
-                    (ob-purescript-spec-runner-choice spec)
-                    cfg
-                    (ob-purescript-spec-executable spec)))
+                    (ob-purescript-spec-runner-choice spec) cfg))
            (dir-res (ob-purescript--resolve-workspace-dir
                      (ob-purescript-spec-workspace spec) runner cfg nil)))
       (when (eq (car dir-res) 'err)

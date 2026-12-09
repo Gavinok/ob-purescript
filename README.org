@@ -112,6 +112,5 @@ Pass ~:dir /path/to/your/spago-project~ to compile and run against that project'
 | ~:module~      | Override module name (defaults to ~Main~, or ~OrgBabelMain~ with ~:dir~)    |
 | ~:dir~         | Existing Spago project directory (uses its ~spago.yaml~ directly)       |
 | ~:runner~      | ~auto~ (default), ~iris~, or ~spago~                                        |
-| ~:executable~  | Override the runner executable for this block (expands ~~~ paths)       |
 | ~:package-set~ | Pin a specific PureScript Registry package set version (e.g. ~85.6.0~)  |
 | ~:cmdline~     | Command-line arguments forwarded to the executed program              |

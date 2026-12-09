@@ -36,31 +36,6 @@
     (should (string-match-p "- arrays" yaml))
     (should (string-match-p "registry: 85\\.6\\.0" yaml))))
 
-(ert-deftest ob-purescript-test-package-set-url ()
-  (let* ((url "https://raw.githubusercontent.com/rowtype-yoga/purescript-go-package-sets/go-0.1.18-20261201/packages.json")
-         (yaml (ob-purescript--generate-spago-yaml
-                "ob-ps-go123" '("effect" "go-io" "prelude") url)))
-    (should (equal (ob-purescript--parse-package-set url) (cons 'url url)))
-    (should (equal (ob-purescript--parse-package-set "85.6.0") (cons 'registry "85.6.0")))
-    (should (string-match-p (concat "url: " (regexp-quote url)) yaml))
-    (should-not (string-match-p "registry:" yaml))
-    (should (string-match-p "\\`ob-ps-[0-9a-f]+\\'"
-                            (ob-purescript--workspace-key '("effect" "go-io" "prelude") url))))
-  ;; Existing stale spago.yaml should be refreshed when generated content differs.
-  (let* ((cache (make-temp-file "ob-ps-cache-" t))
-         (url "https://example.com/packages.json")
-         (deps '("console" "effect" "prelude"))
-         (dir (ob-purescript--ensure-workspace deps url cache))
-         (yaml-file (expand-file-name "spago.yaml" dir)))
-    (unwind-protect
-        (progn
-          (with-temp-file yaml-file (insert "stale: true\n"))
-          (ob-purescript--ensure-workspace deps url cache)
-          (with-temp-buffer
-            (insert-file-contents yaml-file)
-            (should (string-match-p "url: https://example\\.com/packages\\.json" (buffer-string)))))
-      (delete-directory cache t))))
-
 (ert-deftest ob-purescript-test-var-to-purescript ()
   (should (equal (ob-purescript--var-to-purescript "x" 42)
                  "x :: Int\nx = 42"))
@@ -233,56 +208,6 @@
               '((:result-params "output"))
               "Main")))
     (should (string-prefix-p "module Main where\nimport Prelude\nmain = pure unit" src))))
-
-(ert-deftest ob-purescript-test-per-block-executable ()
-  (should (assq 'executable org-babel-header-args:purescript))
-  ;; Path normalization: expand ~ and paths with /, keep bare names on PATH
-  (should (equal (ob-purescript--normalize-executable "googoo") "googoo"))
-  (should (equal (ob-purescript--normalize-executable "~/bin/googoo")
-                 (expand-file-name "~/bin/googoo")))
-  (should (null (ob-purescript--normalize-executable nil)))
-  (should (null (ob-purescript--normalize-executable "")))
-  ;; Spec parsing & executable resolution
-  (let* ((cfg (ob-purescript--current-config))
-         (spec (ob-purescript--parse-spec
-                "log \"hi\""
-                '((:result-params "output")
-                  (:executable . "~/code/repos/iris-go-backend/target/release/googoo"))
-                cfg nil)))
-    (should (equal (ob-purescript-spec-executable spec)
-                   (expand-file-name "~/code/repos/iris-go-backend/target/release/googoo")))
-    (should (equal (ob-purescript--resolve-executable
-                    'iris (ob-purescript-spec-executable spec) cfg)
-                   (expand-file-name "~/code/repos/iris-go-backend/target/release/googoo")))
-    (should (equal (ob-purescript--resolve-executable 'iris nil cfg)
-                   (ob-purescript-config-iris-exe cfg))))
-  ;; Workspace key isolates custom executables without changing default keys
-  (let ((default-key (ob-purescript--workspace-key '("console" "effect" "prelude") "85.6.0"))
-        (custom-key (ob-purescript--workspace-key '("console" "effect" "prelude") "85.6.0"
-                                                  "/opt/googoo")))
-    (should (equal default-key
-                   (ob-purescript--workspace-key '("console" "effect" "prelude") "85.6.0" nil)))
-    (should-not (equal default-key custom-key))
-    (should (string-match-p "\\`[a-z][a-z0-9-]*\\'" custom-key)))
-  ;; End-to-end invocation of a custom per-block :executable script
-  (let* ((tmp-dir (make-temp-file "ob-ps-exec-test-" t))
-         (fake-exe (expand-file-name "fake-googoo" tmp-dir))
-         (cache-dir (expand-file-name "cache" tmp-dir)))
-    (unwind-protect
-        (progn
-          (with-temp-file fake-exe
-            (insert "#!/bin/sh\nprintf 'ran-with:%s\\n' \"$*\"\n"))
-          (set-file-modes fake-exe #o755)
-          (let ((ob-purescript-cache-dir cache-dir)
-                (ob-purescript-package-set "85.6.0"))
-            (let ((out (org-babel-execute:purescript
-                        "log \"hi\""
-                        `((:result-params "output")
-                          (:runner . "iris")
-                          (:executable . ,fake-exe)))))
-              (should (string-match-p "ran-with:run --quiet --color never --main Main"
-                                      out)))))
-      (delete-directory tmp-dir t))))
 
 (ert-deftest ob-purescript-test-e2e-iris ()
   (skip-unless (executable-find ob-purescript-iris-executable))
