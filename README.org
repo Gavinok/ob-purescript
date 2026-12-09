@@ -52,7 +52,7 @@ logShow (fromMaybe 0 (Array.head xs))
 #+name: sample-nums
 | 10 | 20 | 30 |
 
-#+begin_src purescript :deps arrays :var greeting="Sum is:" :var nums=sample-nums
+#+begin_src purescript :deps arrays foldable-traversable :var greeting="Sum is:" :var nums=sample-nums
 import Data.Array as Array
 import Data.Foldable (sum)
 
@@ -74,20 +74,44 @@ import MathHelper (square)
 logShow (square 12)
 #+end_src
 
+** Included main block
+
+#+begin_src purescript :deps arrays tuples :main no
+import Prelude
+import Data.Array (partition, mapWithIndex)
+import Data.Tuple (Tuple(..), snd, fst)
+
+ex = ["-", "+", "-", "-", "+", "-", "+"]
+
+particleMovement particals anchor =
+  let { yes: x,  no:y } = partition ((_ == "-") <<< snd) (mapWithIndex Tuple particals)
+      { yes: y1, no:y2 }  = partition ((_ < anchor) <<< fst) y
+  in
+    map snd $ y1 <> x <> y2
+
+main =
+  logShow $ particleMovement ex 2
+#+end_src
+
+#+RESULTS:
+: ["+","-","-","-","-","+","+"]
+#+RESULTS:
+
 ** Running inside an existing Spago project (~:dir~)
 
 Pass ~:dir /path/to/your/spago-project~ to compile and run against that project's ~spago.yaml~ using a temporary ~OrgBabelMain~ module (automatically cleaned up after execution).
 
 * Header Arguments
 
-| Header arg    | Description                                                                 |
-|---------------+-----------------------------------------------------------------------------|
-| ~:deps~       | Space/comma-separated string or list of Spago packages (~arrays maybe~)     |
-| ~:imports~    | Extra imports when auto-wrapping (~'("Data.Array as Array")~)               |
-| ~:use~        | Named Org blocks to compile as sibling PureScript modules under ~src/~      |
-| ~:main~       | ~yes~ (auto-wrap) or ~no~ (treat block as a full module)                    |
-| ~:module~     | Override module name (defaults to ~Main~, or ~OrgBabelMain~ with ~:dir~)    |
-| ~:dir~        | Existing Spago project directory (uses its ~spago.yaml~ directly)           |
-| ~:runner~     | ~auto~ (default), ~iris~, or ~spago~                                        |
-| ~:package-set~| Pin a specific PureScript Registry package set version (e.g. ~85.6.0~)      |
-| ~:cmdline~    | Command-line arguments forwarded to the executed program                    |
+| Header arg   | Description                                                           |
+|--------------+-----------------------------------------------------------------------|
+| ~:deps~        | Space/comma-separated string or list of Spago packages (~arrays maybe~) |
+| ~:imports~     | Extra imports when auto-wrapping (~'("Data.Array as Array")~)           |
+| ~:use~         | Named Org blocks to compile as sibling PureScript modules under ~src/~  |
+| ~:main~        | ~yes~ (auto-wrap) or ~no~ (treat block as a full module)                  |
+| ~:module~      | Override module name (defaults to ~Main~, or ~OrgBabelMain~ with ~:dir~)    |
+| ~:dir~         | Existing Spago project directory (uses its ~spago.yaml~ directly)       |
+| ~:runner~      | ~auto~ (default), ~iris~, or ~spago~                                        |
+| ~:executable~  | Override the runner executable for this block (expands ~~~ paths)       |
+| ~:package-set~ | Pin a specific PureScript Registry package set version (e.g. ~85.6.0~)  |
+| ~:cmdline~     | Command-line arguments forwarded to the executed program              |

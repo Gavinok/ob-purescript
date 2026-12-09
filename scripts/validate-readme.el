@@ -8,6 +8,7 @@
 
 ;;; Code:
 
+(require 'bytecomp)
 (require 'ert)
 (require 'org)
 (require 'ob-core)
