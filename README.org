@@ -1,0 +1,93 @@
+#+TITLE: ob-purescript
+#+PROPERTY: header-args:purescript :results output
+
+Org Babel support for PureScript using [[https://iris-lang.com/][Iris]] (default, fast incremental compiler) or [[https://github.com/purescript/spago][Spago]] + Node.js.
+
+* Setup
+
+Add this directory to your ~load-path~ and enable ~purescript~ in ~org-babel-load-languages~:
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/code/sideprojects/ob-purescript")
+(require 'ob-purescript)
+
+(org-babel-do-load-languages
+ 'org-babel-load-languages
+ '((purescript . t)))
+#+end_src
+
+* Examples
+
+Press ~C-c C-c~ on any block below to evaluate it.
+
+** Basic output (auto-wrapped in ~main :: Effect Unit~)
+
+#+begin_src purescript
+log "Hello from PureScript!"
+#+end_src
+
+** Evaluating a pure expression (~:results value~)
+
+#+begin_src purescript :results value
+map (_ * 2) [1, 2, 3, 4]
+#+end_src
+
+#+RESULTS:
+: [2,4,6,8]
+
+** Using 3rd-party packages (~:deps~)
+
+Dependencies are cached per dependency set in ~~/.cache/ob-purescript/~ so subsequent runs reuse ~spago.lock~ and ~output/~.
+
+#+begin_src purescript :deps arrays maybe
+import Data.Array as Array
+import Data.Maybe (fromMaybe)
+
+let xs = Array.reverse [1, 2, 3]
+logShow (fromMaybe 0 (Array.head xs))
+#+end_src
+
+** Passing Org variables & tables (~:var~)
+
+#+name: sample-nums
+| 10 | 20 | 30 |
+
+#+begin_src purescript :deps arrays :var greeting="Sum is:" :var nums=sample-nums
+import Data.Array as Array
+import Data.Foldable (sum)
+
+log (greeting <> " " <> show (sum (Array.concat nums)))
+#+end_src
+
+** Multi-block modules (~:use~)
+
+#+name: MathHelper
+#+begin_src purescript :eval no
+import Prelude
+
+square :: Int -> Int
+square n = n * n
+#+end_src
+
+#+begin_src purescript :use MathHelper
+import MathHelper (square)
+logShow (square 12)
+#+end_src
+
+** Running inside an existing Spago project (~:dir~)
+
+Pass ~:dir /path/to/your/spago-project~ to compile and run against that project's ~spago.yaml~ using a temporary ~OrgBabelMain~ module (automatically cleaned up after execution).
+
+* Header Arguments
+
+| Header arg    | Description                                                                 |
+|---------------+-----------------------------------------------------------------------------|
+| ~:deps~       | Space/comma-separated string or list of Spago packages (~arrays maybe~)     |
+| ~:imports~    | Extra imports when auto-wrapping (~'("Data.Array as Array")~)               |
+| ~:use~        | Named Org blocks to compile as sibling PureScript modules under ~src/~      |
+| ~:main~       | ~yes~ (auto-wrap) or ~no~ (treat block as a full module)                    |
+| ~:module~     | Override module name (defaults to ~Main~, or ~OrgBabelMain~ with ~:dir~)    |
+| ~:dir~        | Existing Spago project directory (uses its ~spago.yaml~ directly)           |
+| ~:runner~     | ~auto~ (default), ~iris~, or ~spago~                                        |
+| ~:package-set~| Pin a specific PureScript Registry package set version (e.g. ~85.6.0~)      |
+| ~:cmdline~    | Command-line arguments forwarded to the executed program                    |
