@@ -4,16 +4,20 @@
 Org Babel support for PureScript using [[https://iris-lang.com/][Iris]] (default, fast incremental compiler) or [[https://github.com/purescript/spago][Spago]] + Node.js.
 
 * Setup
+:PROPERTIES:
+:ID:       a9a632cc-559e-45d3-9515-d571650d3ec7
+:END:
 
 Add this directory to your ~load-path~ and enable ~purescript~ in ~org-babel-load-languages~:
 
 #+begin_src emacs-lisp
-(add-to-list 'load-path "~/code/sideprojects/ob-purescript")
-(require 'ob-purescript)
-
-(org-babel-do-load-languages
- 'org-babel-load-languages
- '((purescript . t)))
+(use-package ob-purescript
+  :after ob
+  :vc (:url "https://github.com/Gavinok/ob-purescript")
+  :config
+  (org-babel-do-load-languages
+   'org-babel-load-languages
+   '((purescript . t))))
 #+end_src
 
 * Examples
